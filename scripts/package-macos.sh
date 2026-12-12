@@ -46,7 +46,7 @@ echo "Creating DMG..."
 rm -f "$DMG_OUT"
 
 # Detach any leftover "Asset Tap" volume from a previous run
-if hdiutil info 2>/dev/null | grep -q "/Volumes/Asset Tap"; then
+if grep -q "/Volumes/Asset Tap" < <(hdiutil info 2>/dev/null); then
   echo "Detaching stale /Volumes/Asset Tap..."
   hdiutil detach "/Volumes/Asset Tap" -force 2>/dev/null || true
 fi

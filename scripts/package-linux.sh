@@ -2,6 +2,55 @@
 # Package Asset Tap for Linux: .deb + AppImage + CLI archive
 set -euo pipefail
 
+# cargo-packager downloads AppRun (tauri-apps/binary-releases, tag apprun-old)
+# into its tool cache as mode 0764, and its build script copies it into the
+# AppDir with cp. Under umask 022 that copy ends up 0744, and appimagetool's
+# continuous build (since 2026-12-01) rejects an AppRun that group and others
+# cannot execute. cargo-packager skips the download when the file already
+# exists, so put the same AppRun in the cache first, at mode 0755.
+prepare_apprun() {
+  local arch cache_dir target url expected actual
+  case "$(uname -m)" in
+    x86_64 | amd64)
+      arch=x86_64
+      expected=f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f
+      ;;
+    aarch64 | arm64)
+      arch=aarch64
+      expected=072f17c0895a85c490282fe5395c5007e5fc75da727e553b3b8fb680feb11578
+      ;;
+    *)
+      echo "No pinned AppRun for architecture $(uname -m)" >&2
+      return 1
+      ;;
+  esac
+  # Matches dirs::cache_dir() on Linux: $XDG_CACHE_HOME, else $HOME/.cache
+  cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage"
+  target="$cache_dir/AppRun-$arch"
+  url="https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$arch"
+
+  mkdir -p "$cache_dir"
+  actual=""
+  if [ -f "$target" ]; then
+    actual=$(sha256sum "$target" | cut -d' ' -f1)
+  fi
+  if [ "$actual" != "$expected" ]; then
+    echo "=== Fetching AppRun ($arch) for the AppImage ==="
+    curl -fsSL --retry 3 -o "$target.download" "$url"
+    actual=$(sha256sum "$target.download" | cut -d' ' -f1)
+    if [ "$actual" != "$expected" ]; then
+      echo "AppRun-$arch checksum mismatch: got $actual, expected $expected" >&2
+      rm -f "$target.download"
+      return 1
+    fi
+    mv "$target.download" "$target"
+  fi
+  chmod 0755 "$target"
+}
+
+echo "=== Preparing AppRun for the AppImage ==="
+prepare_apprun
+
 echo "=== Packaging Linux .deb and AppImage ==="
 (cd gui && cargo packager --release --formats deb,appimage)
 
